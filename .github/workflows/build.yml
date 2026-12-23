@@ -1,0 +1,42 @@
+name: Build iOS IPA
+on: [workflow_dispatch, push]
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install build dependencies
+        run: brew install cmake ninja bison flex
+
+      - name: Build iOS App
+        run: |
+          if [ -n "$(find . -maxdepth 3 -name '*.xcodeproj')" ]; then
+            PROJ=$(find . -maxdepth 3 -name '*.xcodeproj' | head -n 1)
+            SCHEME=$(xcodebuild -list -project "$PROJ" | awk '/Schemes:/{getline; print $1}')
+            xcodebuild -project "$PROJ" -scheme "$SCHEME" -sdk iphoneos -configuration Release \
+              CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO \
+              CONFIGURATION_BUILD_DIR="$PWD/build_out"
+          else
+            cmake -B build_cmake -G Xcode -DCMAKE_SYSTEM_NAME=iOS
+            cmake --build build_cmake --config Release -- \
+              CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO \
+              CONFIGURATION_BUILD_DIR="$PWD/build_out"
+          fi
+
+      - name: Package IPA
+        run: |
+          mkdir -p Payload
+          APP_PATH=$(find build_out -name "*.app" | head -n 1)
+          cp -r "$APP_PATH" Payload/
+          zip -r engine-sim-ios.ipa Payload
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: engine-sim-ios-ipa
+          path: engine-sim-ios.ipa
